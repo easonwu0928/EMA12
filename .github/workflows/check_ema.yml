@@ -1,0 +1,30 @@
+name: Check EMA12 Touch
+
+on:
+  schedule:
+    # 每15分鐘跑一次（UTC時間，GitHub Actions排程本身有幾分鐘誤差是正常的）
+    - cron: "*/15 * * * *"
+  workflow_dispatch: {}  # 讓你也可以手動在GitHub網頁上點按執行測試
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run EMA check
+        env:
+          SYMBOL: "BTCUSDT"
+          INTERVAL: "15m"
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python check_ema.py
