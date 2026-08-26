@@ -9,9 +9,9 @@
    - 或者：這一根的最高/最低價區間有包含EMA12（代表盤中曾經碰到）
 4. 如果符合，透過 Telegram Bot 發送通知
 
-可透過環境變數調整（在 GitHub Actions 的 Secrets 設定）：
-- SYMBOL：交易對，預設 BTCUSDT
-- INTERVAL：K棒週期，預設 15m（可用 1m/5m/15m/1h/4h/1d...）
+可透過環境變數調整（在 GitHub Actions 的 workflow 檔或 Secrets 設定）：
+- SYMBOLS：要監測的交易對，用逗號分隔，預設 BTCUSDT,ETHUSDT,HYPEUSDT
+- INTERVAL：K棒週期，預設 1d（日線，可改 1m/5m/15m/1h/4h/1d...）
 - TELEGRAM_BOT_TOKEN：Telegram Bot 的 token
 - TELEGRAM_CHAT_ID：要接收通知的 chat id
 """
@@ -21,14 +21,18 @@ import sys
 import requests
 
 # ---------- 可調參數 ----------
-SYMBOL = os.environ.get("SYMBOL", "BTCUSDT")
-INTERVAL = os.environ.get("INTERVAL", "15m")
+# 用逗號分隔多個交易對，例如 "BTCUSDT,ETHUSDT,HYPEUSDT"
+SYMBOLS = [s.strip() for s in os.environ.get("SYMBOLS", "BTCUSDT,ETHUSDT,HYPEUSDT").split(",") if s.strip()]
+INTERVAL = os.environ.get("INTERVAL", "1d")
 EMA_PERIOD = 12
 KLINE_LIMIT = 50  # 抓多一點K棒讓EMA計算穩定
 
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
 
+# 注意：改用 data-api.binance.vision（幣安專門提供公開市場資料的網域）
+# 因為 api.binance.com 會封鎖美國地區IP（GitHub Actions伺服器架設在美國），
+# 用這個網域可以避開 451 Client Error 的問題。
 BINANCE_KLINES_URL = "https://data-api.binance.vision/api/v3/klines"
 
 
@@ -110,25 +114,37 @@ def send_telegram_message(text: str):
         print("Telegram 通知已發送")
 
 
+def check_one_symbol(symbol: str):
+    """檢查單一交易對，回傳是否成功處理（抓資料失敗會回傳False但不中斷其他交易對）"""
+    try:
+        klines = fetch_klines(symbol, INTERVAL, KLINE_LIMIT)
+        closes = [k["close"] for k in klines]
+        ema = calc_ema(closes, EMA_PERIOD)
+
+        touched, reason, price, ema_value = check_touch(klines, ema)
+
+        print(f"[{symbol} {INTERVAL}] 目前價格={price} EMA12={ema_value}")
+
+        if touched:
+            msg = (
+                f"🔔 {symbol} ({INTERVAL}) 價格碰到 EMA12！\n"
+                f"原因：{reason}\n"
+                f"目前價格：{price}\n"
+                f"EMA12：{round(ema_value, 4)}"
+            )
+            send_telegram_message(msg)
+        else:
+            print(f"[{symbol}] 尚未碰到EMA12，不發送通知")
+        return True
+    except Exception as e:
+        print(f"[{symbol}] 檢查失敗：{e}", file=sys.stderr)
+        return False
+
+
 def main():
-    klines = fetch_klines(SYMBOL, INTERVAL, KLINE_LIMIT)
-    closes = [k["close"] for k in klines]
-    ema = calc_ema(closes, EMA_PERIOD)
-
-    touched, reason, price, ema_value = check_touch(klines, ema)
-
-    print(f"[{SYMBOL} {INTERVAL}] 目前價格={price} EMA12={ema_value}")
-
-    if touched:
-        msg = (
-            f"🔔 {SYMBOL} ({INTERVAL}) 價格碰到 EMA12！\n"
-            f"原因：{reason}\n"
-            f"目前價格：{price}\n"
-            f"EMA12：{round(ema_value, 4)}"
-        )
-        send_telegram_message(msg)
-    else:
-        print("尚未碰到EMA12，不發送通知")
+    print(f"本次監測交易對：{', '.join(SYMBOLS)}（週期：{INTERVAL}）")
+    for symbol in SYMBOLS:
+        check_one_symbol(symbol)
 
 
 if __name__ == "__main__":
