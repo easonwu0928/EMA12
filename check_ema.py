@@ -29,7 +29,7 @@ KLINE_LIMIT = 50  # 抓多一點K棒讓EMA計算穩定
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
 
-BINANCE_KLINES_URL = "https://api.binance.com/api/v3/klines"
+BINANCE_KLINES_URL = "https://data-api.binance.vision/api/v3/klines"
 
 
 def fetch_klines(symbol: str, interval: str, limit: int):
