@@ -2,8 +2,10 @@ name: Check EMA12 Touch
 
 on:
   schedule:
-    # 每15分鐘跑一次（UTC時間，GitHub Actions排程本身有幾分鐘誤差是正常的）
-    - cron: "*/15 * * * *"
+    # 日線每天只會產生一根新K棒，不需要15分鐘跑一次
+    # 這裡設定每天 UTC 00:05（也就是幣安日K收盤後不久）檢查一次
+    # 若想更保險可以抓密一點，例如每小時檢查一次，避免抓到還在跑的當日K棒誤判
+    - cron: "5 0 * * *"
   workflow_dispatch: {}  # 讓你也可以手動在GitHub網頁上點按執行測試
 
 jobs:
@@ -23,8 +25,8 @@ jobs:
 
       - name: Run EMA check
         env:
-          SYMBOL: "BTCUSDT"
-          INTERVAL: "15m"
+          SYMBOLS: "BTCUSDT,ETHUSDT,HYPEUSDT"
+          INTERVAL: "1d"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python check_ema.py
