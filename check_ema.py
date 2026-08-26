@@ -30,19 +30,15 @@ KLINE_LIMIT = 50  # 抓多一點K棒讓EMA計算穩定
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
 
-# 注意：改用 data-api.binance.vision（幣安專門提供公開市場資料的網域）
-# 因為 api.binance.com 會封鎖美國地區IP（GitHub Actions伺服器架設在美國），
-# 用這個網域可以避開 451 Client Error 的問題。
-BINANCE_KLINES_URL = "https://data-api.binance.vision/api/v3/klines"
+# 現貨(Spot)公開資料入口，用 data-api.binance.vision 避開地區IP限制(451錯誤)
+BINANCE_SPOT_KLINES_URL = "https://data-api.binance.vision/api/v3/klines"
+# 合約(USDT本位永續 Futures)公開資料入口
+# 有些幣種(例如HYPEUSDT)在幣安主站只有合約市場、沒有現貨市場，所以需要這條備用路線
+BINANCE_FUTURES_KLINES_URL = "https://fapi.binance.com/fapi/v1/klines"
 
 
-def fetch_klines(symbol: str, interval: str, limit: int):
-    """從幣安抓取K棒資料"""
-    params = {"symbol": symbol, "interval": interval, "limit": limit}
-    resp = requests.get(BINANCE_KLINES_URL, params=params, timeout=10)
-    resp.raise_for_status()
-    data = resp.json()
-    # 每根K棒格式: [open_time, open, high, low, close, volume, close_time, ...]
+def _parse_klines(data):
+    """把幣安回傳的原始K棒陣列轉成好用的dict格式"""
     klines = []
     for row in data:
         klines.append({
@@ -53,6 +49,26 @@ def fetch_klines(symbol: str, interval: str, limit: int):
             "close": float(row[4]),
         })
     return klines
+
+
+def fetch_klines(symbol: str, interval: str, limit: int):
+    """
+    抓K棒資料。先試現貨市場，若該交易對在現貨market不存在（例如只掛在合約），
+    自動改抓合約(USDT本位永續)市場的資料。
+    """
+    params = {"symbol": symbol, "interval": interval, "limit": limit}
+
+    resp = requests.get(BINANCE_SPOT_KLINES_URL, params=params, timeout=10)
+    if resp.status_code == 200:
+        return _parse_klines(resp.json())
+
+    # 現貨抓不到（常見於400 Bad Request / -1121 invalid symbol），改試合約市場
+    resp2 = requests.get(BINANCE_FUTURES_KLINES_URL, params=params, timeout=10)
+    if resp2.status_code == 200:
+        return _parse_klines(resp2.json())
+
+    # 兩邊都失敗，把現貨的錯誤內容丟出來，方便除錯
+    resp.raise_for_status()
 
 
 def calc_ema(values, period):
